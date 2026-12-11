@@ -1,0 +1,7 @@
+__pycache__/
+.venv/
+.verification/
+*.pyc
+*.vcd
+work-obj*.cf
+.env
