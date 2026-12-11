@@ -1,16 +1,28 @@
+import ctypes
 import os
+import sys
 import threading
-import tkinter as tk
 from pathlib import Path
-from queue import Empty, Queue
-from tkinter import filedialog, messagebox, ttk
+
+from PySide6.QtCore import QObject, QPointF, QRect, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import (QColor, QFont, QFontDatabase, QIcon, QKeySequence, QPainter, QPen, QPixmap,
+                           QPolygonF, QShortcut, QSyntaxHighlighter, QTextCharFormat, QTextCursor, QTextFormat)
+from PySide6.QtWidgets import (QApplication, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+                               QListWidget, QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
+                               QScrollBar, QSplitter, QTabWidget, QTextEdit, QTreeWidget, QTreeWidgetItem,
+                               QVBoxLayout, QWidget)
 
 from simulation import SimulationResult, TOKENS, simulate
 from waveforms import TIME_UNITS, Waveform
 
 
-BG, PANEL, BORDER = "#111827", "#182335", "#2d3b50"
-FG, MUTED, ACCENT = "#eef2f8", "#aebdd1", "#78e1dc"
+C = {
+    "bg": "#0d1117", "panel": "#141a23", "raised": "#1a212d", "border": "#252e3d", "hover": "#202938",
+    "fg": "#e6edf3", "muted": "#8b97a8", "dim": "#4b5668", "accent": "#4fd1c5", "accent_hi": "#74e0d6",
+    "accent_fg": "#062a27", "pass": "#5ad48a", "fail": "#ff6b7a", "warn": "#f5b955", "select": "#1f3b57",
+    "line": "#151c27", "error_line": "#3a1d27", "keyword": "#7aa2ff", "type": "#c792ea",
+    "comment": "#6b7a8f", "literal": "#f0b072",
+}
 KEYWORDS = set("""
     abs access after alias all and architecture array assert attribute begin block body buffer
     bus case component configuration constant context disconnect downto else elsif end entity
@@ -20,435 +32,820 @@ KEYWORDS = set("""
     rem report return rol ror select severity shared signal sla sll sra srl subtype then to
     transport type unaffected units until use variable wait when while with xnor xor
 """.split())
+TYPES = set("""
+    std_logic std_logic_vector std_ulogic std_ulogic_vector signed unsigned integer natural positive
+    boolean bit bit_vector real time string character ieee std work rising_edge falling_edge
+""".split())
+
+STYLE = """
+* { color: @fg; }
+QPlainTextEdit { font-family: "Cascadia Mono", "JetBrains Mono", Consolas, monospace; font-size: 11pt; }
+QMainWindow, #root { background: @bg; }
+#toolbar { background: @panel; border-bottom: 1px solid @border; }
+#brand { font-size: 12.5pt; font-weight: 600; }
+#muted, #fieldLabel { color: @muted; }
+#fieldLabel { font-size: 9pt; }
+#separator { background: @border; }
+QPushButton { background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 6px 12px; }
+QPushButton:hover { background: @hover; border-color: @border; }
+QPushButton:pressed { background: @border; }
+QPushButton#run { background: @accent; color: @accent_fg; font-weight: 600; padding: 7px 18px; }
+QPushButton#run:hover { background: @accent_hi; }
+QPushButton#run:disabled { background: @border; color: @muted; }
+QPushButton#icon { padding: 4px 10px; font-size: 11pt; }
+QLineEdit { background: @bg; border: 1px solid @border; border-radius: 6px; padding: 5px 9px;
+            selection-background-color: @select; }
+QLineEdit:focus { border-color: @accent; }
+QTabWidget::pane { border: none; background: @bg; }
+QTabWidget::tab-bar { left: 8px; }
+QTabBar { background: transparent; }
+QTabBar::tab { background: transparent; color: @muted; padding: 8px 16px; border: none;
+               border-bottom: 2px solid transparent; }
+QTabBar::tab:selected { color: @fg; border-bottom-color: @accent; }
+QTabBar::tab:hover:!selected { color: @fg; }
+#section { background: @panel; border: 1px solid @border; border-radius: 10px; }
+#sectionBody { background: @bg; border-bottom-left-radius: 10px; border-bottom-right-radius: 10px; }
+QSplitter::handle { background: transparent; }
+QPlainTextEdit, QTextEdit { background: @bg; border: none; selection-background-color: @select; }
+QTreeWidget { background: @bg; border: none; outline: none; }
+QTreeWidget::item { padding: 5px 2px; border: none; }
+QTreeWidget::item:hover { background: @hover; }
+QTreeWidget::item:selected { background: @select; color: @fg; }
+QHeaderView::section { background: @bg; color: @muted; border: none; border-bottom: 1px solid @border;
+                       padding: 6px 8px; font-size: 9pt; font-weight: 600; }
+QListWidget { background: @panel; border: none; border-right: 1px solid @border; outline: none; padding: 4px; }
+QListWidget::item { padding: 5px 8px; border-radius: 5px; color: @muted; }
+QListWidget::item:hover { background: @hover; }
+QListWidget::item:selected { background: @select; color: @fg; }
+QScrollArea { border: none; background: @bg; }
+QScrollBar:vertical { background: transparent; width: 11px; margin: 0; }
+QScrollBar:horizontal { background: transparent; height: 11px; margin: 0; }
+QScrollBar::handle { background: @border; border-radius: 4px; margin: 2px; }
+QScrollBar::handle:vertical { min-height: 30px; }
+QScrollBar::handle:horizontal { min-width: 30px; }
+QScrollBar::handle:hover { background: #38445a; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: none; }
+QStatusBar { background: @panel; color: @muted; border-top: 1px solid @border; }
+QStatusBar::item { border: none; }
+QStatusBar QLabel { color: @muted; padding: 0 8px; font-size: 9pt; }
+#status { font-weight: 600; }
+#chip { border-radius: 10px; padding: 2px 10px; font-size: 9pt; font-weight: 600; }
+#detail { background: @panel; border-top: 1px solid @border; padding: 8px 12px; color: @muted; }
+#readout { color: @muted; font-family: "Cascadia Mono", Consolas, monospace; font-size: 9pt; }
+QToolTip { background: @raised; color: @fg; border: 1px solid @border; padding: 4px; }
+QMessageBox { background: @panel; }
+"""
 
 
-class Editor(ttk.Frame):
-    def __init__(self, parent):
-        super().__init__(parent)
+def stylesheet():
+    style = STYLE
+    for key in sorted(C, key=len, reverse=True):
+        style = style.replace(f"@{key}", C[key])
+    return style
+
+
+def code_font(size=11):
+    families = set(QFontDatabase.families())
+    for family in ("Cascadia Mono", "JetBrains Mono", "Consolas"):
+        if family in families:
+            return QFont(family, size)
+    font = QFontDatabase.systemFont(QFontDatabase.FixedFont)
+    font.setPointSize(size)
+    return font
+
+
+def app_icon():
+    pixmap = QPixmap(64, 64)
+    pixmap.fill(Qt.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setBrush(QColor(C["accent"]))
+    painter.setPen(Qt.NoPen)
+    painter.drawRoundedRect(4, 4, 56, 56, 14, 14)
+    painter.setPen(QPen(QColor(C["accent_fg"]), 5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    painter.drawPolyline(QPolygonF([QPointF(x, y) for x, y in
+                                    ((14, 40), (24, 40), (24, 22), (40, 22), (40, 40), (50, 40))]))
+    painter.end()
+    return QIcon(pixmap)
+
+
+def label(text, name=None):
+    widget = QLabel(text)
+    if name:
+        widget.setObjectName(name)
+    return widget
+
+
+def section(tabs):
+    frame = QFrame()
+    frame.setObjectName("section")
+    layout = QVBoxLayout(frame)
+    layout.setContentsMargins(1, 1, 1, 1)
+    layout.addWidget(tabs)
+    return frame
+
+
+class Highlighter(QSyntaxHighlighter):
+    def __init__(self, document):
+        super().__init__(document)
+        self.formats = {}
+        for tag in ("keyword", "type", "comment", "literal"):
+            style = QTextCharFormat()
+            style.setForeground(QColor(C[tag]))
+            style.setFontItalic(tag == "comment")
+            self.formats[tag] = style
+
+    def highlightBlock(self, text):
+        for match in TOKENS.finditer(text):
+            token = match[0]
+            lowered = token.lower()
+            if token.startswith("--"):
+                tag = "comment"
+            elif lowered in KEYWORDS:
+                tag = "keyword"
+            elif lowered in TYPES:
+                tag = "type"
+            elif (token.startswith(('"', "'")) and len(token) > 1) or token.isdecimal():
+                tag = "literal"
+            else:
+                continue
+            self.setFormat(match.start(), match.end() - match.start(), self.formats[tag])
+
+
+class Gutter(QWidget):
+    def __init__(self, editor):
+        super().__init__(editor)
+        self.editor = editor
+
+    def sizeHint(self):
+        return QSize(self.editor.gutter_width(), 0)
+
+    def paintEvent(self, event):
+        self.editor.paint_gutter(event)
+
+
+class Editor(QPlainTextEdit):
+    def __init__(self, placeholder):
+        super().__init__()
         self.path = None
         self.saved = ""
-        self.pending = None
-        self.gutter = tk.Canvas(self, width=53, bg=PANEL, highlightthickness=0)
-        self.gutter.grid(row=0, column=0, sticky="ns")
-        self.text = tk.Text(self, undo=True, wrap="none", bg=BG, fg=FG, insertbackground=FG,
-                            selectbackground="#344e70", font="TkFixedFont", padx=10, pady=8,
-                            relief="flat", highlightthickness=0, width=1, height=1)
-        self.text.grid(row=0, column=1, sticky="nsew")
-        vertical = ttk.Scrollbar(self, command=self.text.yview)
-        vertical.grid(row=0, column=2, sticky="ns")
-        horizontal = ttk.Scrollbar(self, orient="horizontal", command=self.text.xview)
-        horizontal.grid(row=1, column=1, sticky="ew")
-        self.text.configure(yscrollcommand=lambda start, end: self.scroll(vertical, start, end),
-                            xscrollcommand=horizontal.set)
-        self.rowconfigure(0, weight=1)
-        self.columnconfigure(1, weight=1)
-        for tag, color in (("keyword", "#91b8ff"), ("comment", "#97abbd"), ("literal", "#ffce91")):
-            self.text.tag_configure(tag, foreground=color)
-        self.text.tag_configure("diagnostic", background="#563648")
-        self.text.bind("<<Modified>>", self.changed)
-        self.text.bind("<Configure>", self.draw_numbers)
+        self.diagnostic_line = None
+        self.setFont(code_font())
+        self.setLineWrapMode(QPlainTextEdit.NoWrap)
+        self.setTabStopDistance(4 * self.fontMetrics().horizontalAdvance(" "))
+        self.setPlaceholderText(placeholder)
+        self.document().setDocumentMargin(8)
+        self.gutter = Gutter(self)
+        self.highlighter = Highlighter(self.document())
+        self.blockCountChanged.connect(self.update_margins)
+        self.updateRequest.connect(self.update_gutter)
+        self.cursorPositionChanged.connect(self.decorate)
+        self.textChanged.connect(self.clear_diagnostic)
+        self.update_margins()
+        self.decorate()
 
     def source(self):
-        return self.text.get("1.0", "end-1c")
+        return self.toPlainText()
 
-    def scroll(self, bar, first, last):
-        bar.set(first, last)
-        self.draw_numbers()
+    def gutter_width(self):
+        return 28 + self.fontMetrics().horizontalAdvance("9") * max(3, len(str(self.blockCount())))
 
-    def draw_numbers(self, event=None):
-        self.gutter.delete("all")
-        index = self.text.index("@0,0")
-        while (info := self.text.dlineinfo(index)) is not None:
-            self.gutter.create_text(42, info[1] + info[4], text=index.split(".")[0],
-                                    fill=MUTED, anchor="se", font="TkFixedFont")
-            following = self.text.index(f"{index} +1 line linestart")
-            if following == index or following == self.text.index("end"):
-                break
-            index = following
+    def update_margins(self, *_):
+        self.setViewportMargins(self.gutter_width(), 0, 0, 0)
 
-    def changed(self, event):
-        if self.text.edit_modified():
-            self.text.edit_modified(False)
-            self.text.tag_remove("diagnostic", "1.0", "end")
-            if self.pending:
-                self.after_cancel(self.pending)
-            self.pending = self.after(120, self.highlight)
+    def update_gutter(self, rect, dy):
+        if dy:
+            self.gutter.scroll(0, dy)
+        else:
+            self.gutter.update(0, rect.y(), self.gutter.width(), rect.height())
 
-    def highlight(self):
-        self.pending = None
-        for tag in ("keyword", "comment", "literal"):
-            self.text.tag_remove(tag, "1.0", "end")
-        for number, line in enumerate(self.source().split("\n"), 1):
-            for match in TOKENS.finditer(line):
-                token = match[0]
-                if token.startswith("--"):
-                    tag = "comment"
-                elif token.lower() in KEYWORDS:
-                    tag = "keyword"
-                elif (token.startswith(('"', "'")) and len(token) > 1) or token.isdecimal():
-                    tag = "literal"
-                else:
-                    continue
-                self.text.tag_add(tag, f"{number}.{match.start()}", f"{number}.{match.end()}")
-        self.draw_numbers()
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        area = self.contentsRect()
+        self.gutter.setGeometry(QRect(area.left(), area.top(), self.gutter_width(), area.height()))
+
+    def paint_gutter(self, event):
+        painter = QPainter(self.gutter)
+        painter.fillRect(event.rect(), QColor(C["bg"]))
+        painter.setFont(self.font())
+        block = self.firstVisibleBlock()
+        number = block.blockNumber()
+        top = round(self.blockBoundingGeometry(block).translated(self.contentOffset()).top())
+        current = self.textCursor().blockNumber()
+        while block.isValid() and top <= event.rect().bottom():
+            height = round(self.blockBoundingRect(block).height())
+            if block.isVisible():
+                color = (C["fail"] if number + 1 == self.diagnostic_line
+                         else C["fg"] if number == current else C["dim"])
+                painter.setPen(QColor(color))
+                painter.drawText(0, top, self.gutter.width() - 14, height,
+                                 Qt.AlignRight | Qt.AlignVCenter, str(number + 1))
+            block = block.next()
+            top += height
+            number += 1
+
+    def decorate(self):
+        current = QTextEdit.ExtraSelection()
+        current.format.setBackground(QColor(C["line"]))
+        current.format.setProperty(QTextFormat.FullWidthSelection, True)
+        current.cursor = self.textCursor()
+        current.cursor.clearSelection()
+        selections = [current]
+        if self.diagnostic_line:
+            error = QTextEdit.ExtraSelection()
+            error.format.setBackground(QColor(C["error_line"]))
+            error.format.setProperty(QTextFormat.FullWidthSelection, True)
+            error.cursor = QTextCursor(self.document().findBlockByNumber(self.diagnostic_line - 1))
+            selections.append(error)
+        self.setExtraSelections(selections)
+        self.gutter.update()
+
+    def clear_diagnostic(self):
+        if self.diagnostic_line:
+            self.diagnostic_line = None
+            self.decorate()
 
     def load(self, path, source):
-        self.text.delete("1.0", "end")
-        self.text.insert("1.0", source)
-        self.text.edit_reset()
+        self.setPlainText(source)
         self.path, self.saved = path, source
 
     def jump(self, line, column):
-        index = f"{line}.{column - 1}"
-        self.text.tag_remove("diagnostic", "1.0", "end")
-        self.text.tag_add("diagnostic", f"{line}.0", f"{line + 1}.0")
-        self.text.mark_set("insert", index)
-        self.text.see(index)
-        self.text.focus_set()
+        block = self.document().findBlockByNumber(line - 1)
+        cursor = QTextCursor(block)
+        cursor.movePosition(QTextCursor.Right, n=max(0, min(column - 1, block.length() - 1)))
+        self.setTextCursor(cursor)
+        self.diagnostic_line = line
+        self.decorate()
+        self.centerCursor()
+        self.setFocus()
 
 
-class WaveView(ttk.Frame):
-    def __init__(self, parent):
-        super().__init__(parent, padding=6)
+class WaveCanvas(QWidget):
+    NAME_WIDTH, ROW_HEIGHT, TOP = 170, 38, 30
+
+    def __init__(self, view):
+        super().__init__()
+        self.view = view
+        self.setFont(code_font(9))
+
+    def x_of(self, tick):
+        view = self.view
+        return self.NAME_WIDTH + 14 - view.scroll.value() + view.plot_width() * tick / max(1, view.waveform.end)
+
+    def paintEvent(self, event):
+        view = self.view
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.fillRect(self.rect(), QColor(C["bg"]))
+        if not view.waveform or not view.waveform.signals:
+            painter.setPen(QColor(C["muted"]))
+            painter.setFont(QFont("Segoe UI", 10))
+            painter.drawText(self.rect(), Qt.AlignCenter, "Pokreni simulaciju (F5) za prikaz signala.")
+            return
+
+        signals = view.visible_signals()
+        right, height = self.width(), self.height()
+        for row in range(len(signals)):
+            if row % 2:
+                painter.fillRect(0, self.TOP + row * self.ROW_HEIGHT, right, self.ROW_HEIGHT, QColor("#10151d"))
+
+        painter.setClipRect(self.NAME_WIDTH, 0, right - self.NAME_WIDTH, height)
+        end = max(1, view.waveform.end)
+        steps = max(2, int(view.plot_width() // 120))
+        for step in range(steps + 1):
+            tick = end * step / steps
+            x = self.x_of(tick)
+            painter.setPen(QPen(QColor(C["border"]), 1))
+            painter.drawLine(QPointF(x, self.TOP - 6), QPointF(x, height))
+            painter.setPen(QColor(C["muted"]))
+            box = QRectF(x - 124, 6, 120, 16) if step == steps else QRectF(x + 4, 6, 120, 16)
+            painter.drawText(box, (Qt.AlignRight if step == steps else Qt.AlignLeft) | Qt.AlignVCenter,
+                             view.time_label(round(tick)))
+        painter.setPen(QPen(QColor(C["border"]), 1))
+        painter.drawLine(self.NAME_WIDTH, self.TOP - 1, right, self.TOP - 1)
+
+        for row, signal in enumerate(signals):
+            self.draw_signal(painter, signal, self.TOP + row * self.ROW_HEIGHT)
+
+        if view.cursor is not None:
+            x = self.x_of(view.cursor)
+            painter.setPen(QPen(QColor(C["warn"]), 1, Qt.DashLine))
+            painter.drawLine(QPointF(x, self.TOP - 6), QPointF(x, height))
+            text = view.time_label(view.cursor)
+            box = QRectF(x - 40, self.TOP - 26, 80, 18)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(C["warn"]))
+            painter.drawRoundedRect(box, 4, 4)
+            painter.setPen(QColor(C["accent_fg"]))
+            painter.drawText(box, Qt.AlignCenter, text)
+
+        painter.setClipping(False)
+        painter.fillRect(0, 0, self.NAME_WIDTH, height, QColor(C["panel"]))
+        painter.setPen(QPen(QColor(C["border"]), 1))
+        painter.drawLine(self.NAME_WIDTH, 0, self.NAME_WIDTH, height)
+        painter.setPen(QColor(C["dim"]))
+        painter.drawText(QRectF(12, 6, self.NAME_WIDTH - 20, 16), Qt.AlignVCenter, "SIGNAL")
+        for row, signal in enumerate(signals):
+            y = self.TOP + row * self.ROW_HEIGHT
+            box = QRectF(12, y, self.NAME_WIDTH - 22, self.ROW_HEIGHT)
+            name = signal.name.split(".", 1)[-1] + (f" [{signal.width - 1}:0]" if signal.width > 1 else "")
+            painter.setPen(QColor(C["fg"]))
+            painter.drawText(box, Qt.AlignLeft | Qt.AlignVCenter, painter.fontMetrics().elidedText(
+                name, Qt.ElideRight, int(box.width()) - 46))
+            if view.cursor is not None:
+                painter.setPen(QColor(C["warn"]))
+                painter.drawText(box, Qt.AlignRight | Qt.AlignVCenter, view.display_value(
+                    view.value_at(signal, view.cursor), signal.width))
+
+    def draw_signal(self, painter, signal, y):
+        high, low = y + 9, y + self.ROW_HEIGHT - 9
+        middle = (high + low) / 2
+        changes = signal.changes
+        bounds = [(tick, value, following) for (tick, value), following in
+                  zip(changes, [tick for tick, _ in changes[1:]] + [self.view.waveform.end])]
+        previous = None
+        accent, warn = QColor(C["accent"]), QColor(C["warn"])
+        for tick, value, following in bounds:
+            start, stop = self.x_of(tick), self.x_of(following)
+            if stop < self.NAME_WIDTH or start > self.width():
+                previous = None
+                continue
+            if signal.width == 1:
+                level = {"1": high, "0": low}.get(value, middle)
+                color = accent if value in {"0", "1"} else warn
+                painter.setPen(QPen(color, 2))
+                if value not in {"0", "1"}:
+                    fill = QColor(warn)
+                    fill.setAlpha(28)
+                    painter.fillRect(QRectF(start, high, stop - start, low - high), fill)
+                painter.drawLine(QPointF(start, level), QPointF(stop, level))
+                if previous is not None and previous != level:
+                    painter.drawLine(QPointF(start, previous), QPointF(start, level))
+                previous = level
+            else:
+                color = accent if set(value) <= {"0", "1"} else warn
+                fill = QColor(color)
+                fill.setAlpha(30)
+                slant = min(4, (stop - start) / 2)
+                painter.setPen(QPen(color, 1.5))
+                painter.setBrush(fill)
+                painter.drawPolygon(QPolygonF([
+                    QPointF(start, middle), QPointF(start + slant, high), QPointF(stop - slant, high),
+                    QPointF(stop, middle), QPointF(stop - slant, low), QPointF(start + slant, low)]))
+                text = self.view.display_value(value, signal.width)
+                if stop - start > painter.fontMetrics().horizontalAdvance(text) + 14:
+                    painter.setPen(QColor(C["fg"]))
+                    painter.drawText(QRectF(start + 7, high, stop - start - 10, low - high),
+                                     Qt.AlignLeft | Qt.AlignVCenter, text)
+        painter.setBrush(Qt.NoBrush)
+
+    def mousePressEvent(self, event):
+        view = self.view
+        if view.waveform and event.position().x() > self.NAME_WIDTH:
+            fraction = (event.position().x() - self.x_of(0)) / view.plot_width()
+            view.cursor = round(min(1, max(0, fraction)) * view.waveform.end)
+            view.refresh()
+
+    def wheelEvent(self, event):
+        if event.modifiers() & Qt.ControlModifier:
+            self.view.set_zoom(1.25 if event.angleDelta().y() > 0 else 0.8)
+        elif event.modifiers() & Qt.ShiftModifier or event.angleDelta().x():
+            delta = event.angleDelta().x() or event.angleDelta().y()
+            self.view.scroll.setValue(self.view.scroll.value() - delta)
+        else:
+            event.ignore()
+
+    def resizeEvent(self, event):
+        self.view.update_scroll()
+
+
+class WaveView(QWidget):
+    def __init__(self):
+        super().__init__()
         self.waveform = None
-        self.zoom = 1
+        self.zoom = 1.0
         self.cursor = None
-        bar = ttk.Frame(self)
-        bar.pack(fill="x", pady=(0, 5))
-        ttk.Button(bar, text="−", width=3, command=lambda: self.set_zoom(0.5)).pack(side="left")
-        ttk.Button(bar, text="+", width=3, command=lambda: self.set_zoom(2)).pack(side="left", padx=4)
-        self.readout = ttk.Label(bar, text="Pokreni simulaciju za prikaz signala.")
-        self.readout.pack(side="left", padx=8)
-        body = ttk.Frame(self)
-        body.pack(fill="both", expand=True)
-        self.signals = tk.Listbox(body, width=27, selectmode="extended", exportselection=False,
-                                  bg=PANEL, fg=FG, selectbackground="#344e70", relief="flat",
-                                  highlightthickness=0)
-        self.signals.grid(row=0, column=0, sticky="nsew", padx=(0, 5))
-        selector_scroll = ttk.Scrollbar(body, command=self.signals.yview)
-        selector_scroll.grid(row=0, column=1, sticky="ns")
-        self.signals.configure(yscrollcommand=selector_scroll.set)
-        self.canvas = tk.Canvas(body, bg=BG, highlightthickness=0)
-        self.canvas.grid(row=0, column=2, sticky="nsew", padx=(5, 0))
-        vertical = ttk.Scrollbar(body, command=self.canvas.yview)
-        vertical.grid(row=0, column=3, sticky="ns")
-        horizontal = ttk.Scrollbar(body, orient="horizontal", command=self.canvas.xview)
-        horizontal.grid(row=1, column=2, sticky="ew")
-        self.canvas.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
-        body.rowconfigure(0, weight=1)
-        body.columnconfigure(2, weight=1)
-        self.signals.bind("<<ListboxSelect>>", lambda event: self.draw())
-        self.canvas.bind("<Configure>", lambda event: self.draw())
-        self.canvas.bind("<Button-1>", self.place_cursor)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+
+        self.signals = QListWidget()
+        self.signals.setSelectionMode(QListWidget.ExtendedSelection)
+        self.signals.setFixedWidth(220)
+        self.signals.itemSelectionChanged.connect(self.refresh)
+        layout.addWidget(self.signals)
+
+        right = QWidget()
+        column = QVBoxLayout(right)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+        bar = QHBoxLayout()
+        bar.setContentsMargins(8, 6, 8, 6)
+        for text, tip, action in (("−", "Umanji (Ctrl + točkić)", lambda: self.set_zoom(0.5)),
+                                  ("+", "Uvećaj (Ctrl + točkić)", lambda: self.set_zoom(2)),
+                                  ("⤢", "Prikaži celu simulaciju", self.fit)):
+            button = QPushButton(text)
+            button.setObjectName("icon")
+            button.setToolTip(tip)
+            button.clicked.connect(action)
+            bar.addWidget(button)
+        self.readout = label("", "readout")
+        bar.addSpacing(8)
+        bar.addWidget(self.readout, 1)
+        column.addLayout(bar)
+
+        self.canvas = WaveCanvas(self)
+        self.area = QScrollArea()
+        self.area.setWidgetResizable(True)
+        self.area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.area.setWidget(self.canvas)
+        column.addWidget(self.area, 1)
+        self.scroll = QScrollBar(Qt.Horizontal)
+        self.scroll.valueChanged.connect(self.canvas.update)
+        column.addWidget(self.scroll)
+        layout.addWidget(right, 1)
+        self.refresh()
 
     def set_waveform(self, waveform: Waveform | None):
-        self.waveform, self.zoom, self.cursor = waveform, 1, None
-        self.signals.delete(0, "end")
-        self.canvas.xview_moveto(0)
-        self.canvas.yview_moveto(0)
-        if waveform and waveform.signals:
-            self.signals.insert("end", *(signal.name for signal in waveform.signals))
-            self.signals.selection_set(0, min(5, len(waveform.signals) - 1))
-        self.draw()
+        self.waveform, self.zoom, self.cursor = waveform, 1.0, None
+        self.signals.blockSignals(True)
+        self.signals.clear()
+        if waveform:
+            self.signals.addItems([signal.name for signal in waveform.signals])
+            for row in range(min(6, len(waveform.signals))):
+                self.signals.item(row).setSelected(True)
+        self.signals.blockSignals(False)
+        self.scroll.setValue(0)
+        self.refresh()
 
-    def set_zoom(self, factor):
-        self.zoom = min(16, max(1, self.zoom * factor))
-        self.draw()
+    def visible_signals(self):
+        rows = sorted(self.signals.row(item) for item in self.signals.selectedItems())
+        return [self.waveform.signals[row] for row in rows[:16]] if self.waveform else []
 
     def plot_width(self):
-        return max(60, self.canvas.winfo_width() - 26) * self.zoom
+        return max(100, self.area.viewport().width() - WaveCanvas.NAME_WIDTH - 28) * self.zoom
 
-    def place_cursor(self, event):
-        if self.waveform:
-            fraction = (self.canvas.canvasx(event.x) - 12) / self.plot_width()
-            self.cursor = round(min(1, max(0, fraction)) * self.waveform.end)
-            self.draw()
+    def update_scroll(self):
+        hidden = max(0, round(self.plot_width() + WaveCanvas.NAME_WIDTH + 28 - self.area.viewport().width()))
+        self.scroll.setRange(0, hidden)
+        self.scroll.setPageStep(max(1, self.area.viewport().width() - WaveCanvas.NAME_WIDTH))
+        self.scroll.setVisible(hidden > 0)
+
+    def set_zoom(self, factor):
+        if not self.waveform:
+            return
+        visible = self.area.viewport().width() - WaveCanvas.NAME_WIDTH
+        center = (self.scroll.value() + visible / 2) / self.plot_width()
+        self.zoom = min(64.0, max(1.0, self.zoom * factor))
+        self.update_scroll()
+        self.scroll.setValue(round(center * self.plot_width() - visible / 2))
+        self.canvas.update()
+
+    def fit(self):
+        self.zoom = 1.0
+        self.update_scroll()
+        self.scroll.setValue(0)
+        self.canvas.update()
 
     def time_label(self, tick):
         fs = tick * self.waveform.tick_fs
         for unit, scale in reversed(TIME_UNITS.items()):
             if fs >= scale or unit == "fs":
-                return f"{fs / scale:.5g} {unit}"
+                return f"{fs / scale:.4g} {unit}"
 
-    def draw(self):
-        canvas = self.canvas
-        canvas.delete("all")
-        if not self.waveform or not self.waveform.signals:
-            self.readout.configure(text="Nema signala za prikaz.")
-            return
+    @staticmethod
+    def value_at(signal, tick):
+        value = "?"
+        for change, current in signal.changes:
+            if change > tick:
+                break
+            value = current
+        return value
 
-        selected = self.signals.curselection()
-        signals = [self.waveform.signals[i] for i in selected[:16]]
-        width = self.plot_width()
-        end = max(1, self.waveform.end)
-        height = max(58, len(signals) * 41 + 28)
-        canvas.configure(scrollregion=(0, 0, width + 26, height))
-        for step in range(6 * int(self.zoom) + 1):
-            fraction = step / (6 * int(self.zoom))
-            x = 12 + width * fraction
-            canvas.create_line(x, 22, x, height, fill=BORDER)
-            canvas.create_text(x, 11, text=self.time_label(round(self.waveform.end * fraction)),
-                               anchor="w" if step == 0 else "e", fill=MUTED)
+    @staticmethod
+    def display_value(value, width):
+        if width >= 4 and value and set(value) <= {"0", "1"}:
+            return f"{int(value, 2):X}h"
+        return value
 
-        cursor_values = []
-        for row, signal in enumerate(signals):
-            y = 23 + row * 41
-            label = signal.name.rsplit(".", 1)[-1]
-            canvas.create_text(13, y + 7, text=label, anchor="w", fill=MUTED)
-            points = {}
-            cursor_value = "?"
-            for tick, value in signal.changes:
-                points[round(width * tick / end)] = value
-                if self.cursor is not None and tick <= self.cursor:
-                    cursor_value = value
-            changes = sorted(points.items())
-            previous = None
-            for (offset, value), (next_offset, _) in zip(changes, changes[1:] + [(width, "")]):
-                x, stop = 12 + offset, 12 + next_offset
-                level = y + {"1": 17, "0": 34}.get(value, 26) if signal.width == 1 else y + 26
-                color = ACCENT if signal.width > 1 or value in {"0", "1"} else "#ffce91"
-                canvas.create_line(x, level, stop, level, fill=color, width=2)
-                if previous is not None and previous != level:
-                    canvas.create_line(x, previous, x, level, fill=color, width=2)
-                if signal.width > 1 and stop - x >= 12 + len(value) * 7:
-                    canvas.create_text(x + 4, y + 32, text=value, anchor="w", fill=FG, font="TkFixedFont")
-                previous = level
-            cursor_values.append(f"{label}={cursor_value}")
-
-        if self.cursor is not None:
-            x = 12 + width * self.cursor / end
-            canvas.create_line(x, 22, x, height, fill="#ffce91", dash=(4, 3))
-            text = f"{self.time_label(self.cursor)}   " + "   ".join(cursor_values[:5])
+    def refresh(self):
+        signals = self.visible_signals()
+        self.canvas.setMinimumHeight(WaveCanvas.TOP + len(signals) * WaveCanvas.ROW_HEIGHT + 12)
+        if not self.waveform:
+            text = ""
+        elif self.cursor is None:
+            text = "Klikni na dijagram da očitaš vrednosti · Ctrl + točkić za zum"
         else:
-            text = "Izaberi signale levo. Klik na dijagram prikazuje vrednosti."
-        if len(selected) > 16:
-            text += " Prikazano je prvih 16 izabranih signala."
-        self.readout.configure(text=text)
+            text = f"t = {self.time_label(self.cursor)}"
+        if len(self.signals.selectedItems()) > 16:
+            text += " · prikazano prvih 16 signala"
+        self.readout.setText(text)
+        self.update_scroll()
+        self.canvas.update()
 
 
-class Lab:
-    def __init__(self, root):
-        self.root = root
-        root.title("VHDL Lab")
-        root.geometry("1120x790")
-        root.minsize(830, 580)
-        root.configure(bg=BG)
-        style = ttk.Style(root)
-        style.theme_use("clam")
-        style.configure(".", background=PANEL, foreground=FG, bordercolor=BORDER,
-                        fieldbackground=BG, lightcolor=PANEL, darkcolor=PANEL)
-        style.configure("TButton", padding=(9, 5))
-        style.configure("Run.TButton", background=ACCENT, foreground=BG)
-        style.map("Run.TButton", background=[("active", "#a8f3ef"), ("disabled", BORDER)])
-        style.configure("TEntry", insertcolor=FG, padding=4)
-        style.configure("Treeview", background=BG, fieldbackground=BG, rowheight=25)
-        style.map("Treeview", background=[("selected", "#344e70")])
-        style.configure("Title.TLabel", font=("Segoe UI", 17, "bold"))
-        style.configure("TNotebook.Tab", padding=(13, 5))
-        style.map("TNotebook.Tab", background=[("selected", BG)])
+class Bridge(QObject):
+    finished = Signal(object)
 
+
+class Lab(QMainWindow):
+    LABELS = {"passed": "✓  Prošla", "failed": "✕  Pala", "warning": "!  Upozorenje"}
+
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("VHDL Lab")
+        self.setWindowIcon(app_icon())
+        self.resize(1280, 840)
+        self.setMinimumSize(900, 600)
         self.executable = os.environ.get("GHDL", "ghdl")
-        self.results = Queue()
         self.running = False
         self.result = SimulationResult("")
         self.snapshot = {}
+        self.bridge = Bridge()
+        self.bridge.finished.connect(self.finish)
 
-        header = ttk.Frame(root, padding=(12, 8))
-        header.pack(fill="x")
-        ttk.Label(header, text="VHDL Lab", style="Title.TLabel").pack(side="left", padx=(0, 12))
-        ttk.Button(header, text="Otvori", command=self.open_file).pack(side="left", padx=3)
-        ttk.Button(header, text="Sačuvaj", command=self.save_file).pack(side="left", padx=3)
-        ttk.Button(header, text="GHDL", command=self.choose_ghdl).pack(side="left", padx=3)
-        self.run_button = ttk.Button(header, text="Pokreni  F5", style="Run.TButton", command=self.run)
-        self.run_button.pack(side="right")
+        root = QWidget()
+        root.setObjectName("root")
+        self.setCentralWidget(root)
+        page = QVBoxLayout(root)
+        page.setContentsMargins(0, 0, 0, 0)
+        page.setSpacing(0)
+        page.addWidget(self.build_toolbar())
 
-        settings = ttk.Frame(root, padding=(12, 5))
-        settings.pack(fill="x")
-        ttk.Label(settings, text="Entitet").pack(side="left")
-        self.top = ttk.Entry(settings, width=21)
-        self.top.pack(side="left", padx=(5, 8))
-        ttk.Label(settings, text="prazno = automatski").pack(side="left", padx=(0, 14))
-        ttk.Label(settings, text="Do vremena").pack(side="left")
-        self.stop_time = ttk.Entry(settings, width=10)
-        self.stop_time.insert(0, "100ns")
-        self.stop_time.pack(side="left", padx=5)
-        ttk.Label(settings, text="VHDL-2008").pack(side="right")
+        splitter = QSplitter(Qt.Vertical)
+        splitter.setHandleWidth(10)
+        splitter.setChildrenCollapsible(False)
+        self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+        self.editors = {"design": Editor("-- Opis kola: entity + architecture"),
+                        "testbench": Editor("-- Testbench: pobude i assert provere")}
+        self.tabs.addTab(self.editors["design"], "Dizajn")
+        self.tabs.addTab(self.editors["testbench"], "Testbench")
+        splitter.addWidget(section(self.tabs))
 
-        panes = ttk.Panedwindow(root, orient="vertical")
-        panes.pack(fill="both", expand=True, padx=12, pady=8)
-        self.tabs = ttk.Notebook(panes, height=340)
-        panes.add(self.tabs, weight=3)
-        self.editors = {name: Editor(self.tabs) for name in ("design", "testbench")}
-        for name, label in (("design", "Dizajn"), ("testbench", "Testbench")):
-            self.tabs.add(self.editors[name], text=label)
+        self.outputs = QTabWidget()
+        self.outputs.setDocumentMode(True)
+        self.outputs.addTab(self.build_results(), "Rezultati")
+        self.wave = WaveView()
+        self.outputs.addTab(self.wave, "Signali")
+        self.log = QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setStyleSheet("font-size: 10pt;")
+        self.outputs.addTab(self.log, "GHDL izlaz")
+        splitter.addWidget(section(self.outputs))
+        splitter.setSizes([480, 320])
+        body = QVBoxLayout()
+        body.setContentsMargins(12, 12, 12, 10)
+        body.addWidget(splitter)
+        page.addLayout(body, 1)
 
-        self.outputs = ttk.Notebook(panes, height=245)
-        panes.add(self.outputs, weight=2)
-        result_tab = ttk.Frame(self.outputs)
-        self.outputs.add(result_tab, text="Rezultati")
-        self.status = ttk.Label(result_tab, text="Unesi dizajn i testbench, pa pritisni F5.", padding=(7, 5))
-        self.status.pack(fill="x")
-        table_area = ttk.Frame(result_tab)
-        table_area.pack(fill="both", expand=True)
-        self.table = ttk.Treeview(table_area, columns=("status", "location", "message"),
-                                  show="headings", selectmode="browse")
-        for name, label, width in (("status", "Provera", 85), ("location", "Mesto", 120),
-                                    ("message", "Poruka", 580)):
-            self.table.heading(name, text=label)
-            self.table.column(name, width=width, stretch=name == "message")
-        scroll = ttk.Scrollbar(table_area, command=self.table.yview)
-        self.table.configure(yscrollcommand=scroll.set)
-        scroll.pack(side="right", fill="y")
-        self.table.pack(side="left", fill="both", expand=True)
-        self.table.tag_configure("passed", foreground="#82e5ad")
-        self.table.tag_configure("failed", foreground="#ffa7ac")
-        self.table.tag_configure("warning", foreground="#ffce91")
-        self.table.bind("<<TreeviewSelect>>", self.show_diagnostic)
-        self.table.bind("<ButtonRelease-1>", self.click_diagnostic)
-        self.table.bind("<Return>", self.jump)
-        self.detail = ttk.Label(result_tab, wraplength=780, padding=(7, 5))
-        self.detail.pack(fill="x")
-        self.detail.bind("<Configure>", lambda event: self.detail.configure(wraplength=max(80, event.width - 14)))
+        self.position = label("Ln 1, Col 1")
+        self.ghdl_label = label("")
+        self.statusBar().addWidget(label("VHDL-2008"))
+        self.statusBar().addPermanentWidget(self.position)
+        self.statusBar().addPermanentWidget(self.ghdl_label)
+        self.statusBar().setSizeGripEnabled(False)
+        self.update_ghdl_label()
+        for editor in self.editors.values():
+            editor.cursorPositionChanged.connect(self.update_position)
+        self.tabs.currentChanged.connect(self.update_position)
 
-        self.wave = WaveView(self.outputs)
-        self.outputs.add(self.wave, text="Signali")
-        log_tab = ttk.Frame(self.outputs)
-        self.outputs.add(log_tab, text="GHDL izlaz")
-        self.log = tk.Text(log_tab, wrap="word", bg=BG, fg=FG, font="TkFixedFont",
-                           height=1, state="disabled", relief="flat", padx=8, pady=5)
-        log_scroll = ttk.Scrollbar(log_tab, command=self.log.yview)
-        self.log.configure(yscrollcommand=log_scroll.set)
-        log_scroll.pack(side="right", fill="y")
-        self.log.pack(fill="both", expand=True)
-        root.bind("<F5>", lambda event: self.run())
-        root.bind("<Control-o>", lambda event: self.open_file())
-        root.bind("<Control-s>", lambda event: self.save_file())
-        root.protocol("WM_DELETE_WINDOW", self.close)
-        self.editors["design"].text.focus_set()
+        for keys, action in (("F5", self.run), ("Ctrl+Return", self.run),
+                             ("Ctrl+O", self.open_file), ("Ctrl+S", self.save_file)):
+            QShortcut(QKeySequence(keys), self, action)
+        self.editors["design"].setFocus()
+
+    def build_toolbar(self):
+        bar = QWidget()
+        bar.setObjectName("toolbar")
+        layout = QHBoxLayout(bar)
+        layout.setContentsMargins(14, 8, 14, 8)
+        layout.setSpacing(6)
+        logo = QLabel()
+        logo.setPixmap(app_icon().pixmap(26, 26))
+        layout.addWidget(logo)
+        layout.addWidget(label("VHDL Lab", "brand"))
+        layout.addSpacing(14)
+        for text, tip, action in (("Otvori", "Otvori fajl u aktivni tab (Ctrl+O)", self.open_file),
+                                  ("Sačuvaj", "Sačuvaj aktivni tab (Ctrl+S)", self.save_file),
+                                  ("GHDL…", "Izaberi ghdl.exe", self.choose_ghdl)):
+            button = QPushButton(text)
+            button.setToolTip(tip)
+            button.clicked.connect(action)
+            layout.addWidget(button)
+        layout.addStretch(1)
+
+        layout.addWidget(label("Entitet", "fieldLabel"))
+        self.top = QLineEdit()
+        self.top.setPlaceholderText("automatski")
+        self.top.setFixedWidth(150)
+        self.top.setToolTip("Naziv entiteta testbencha. Prazno = automatski.")
+        layout.addWidget(self.top)
+        layout.addSpacing(8)
+        layout.addWidget(label("Do vremena", "fieldLabel"))
+        self.stop_time = QLineEdit("100ns")
+        self.stop_time.setFixedWidth(80)
+        layout.addWidget(self.stop_time)
+        layout.addSpacing(12)
+        self.run_button = QPushButton("▶  Pokreni")
+        self.run_button.setObjectName("run")
+        self.run_button.setToolTip("Analiza, elaboracija i simulacija (F5)")
+        self.run_button.setCursor(Qt.PointingHandCursor)
+        self.run_button.clicked.connect(self.run)
+        layout.addWidget(self.run_button)
+        return bar
+
+    def build_results(self):
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        header = QHBoxLayout()
+        header.setContentsMargins(14, 10, 14, 10)
+        self.status = label("Unesi dizajn i testbench, pa pritisni F5.", "status")
+        header.addWidget(self.status, 1)
+        self.chips = {}
+        for key in ("passed", "failed", "warning"):
+            chip = label("", "chip")
+            color = QColor(C[{"passed": "pass", "failed": "fail", "warning": "warn"}[key]])
+            chip.setStyleSheet(f"color: {color.name()}; background: rgba({color.red()},"
+                               f"{color.green()},{color.blue()},0.13);")
+            chip.hide()
+            header.addWidget(chip)
+            self.chips[key] = chip
+        layout.addLayout(header)
+
+        self.table = QTreeWidget()
+        self.table.setHeaderLabels(["PROVERA", "MESTO", "PORUKA"])
+        self.table.setRootIsDecorated(False)
+        self.table.setUniformRowHeights(True)
+        self.table.header().setStretchLastSection(True)
+        self.table.header().setSectionResizeMode(0, QHeaderView.Fixed)
+        self.table.setColumnWidth(0, 130)
+        self.table.setColumnWidth(1, 130)
+        self.table.currentItemChanged.connect(self.show_diagnostic)
+        self.table.itemClicked.connect(lambda *_: self.jump())
+        self.table.itemActivated.connect(lambda *_: self.jump())
+        layout.addWidget(self.table, 1)
+
+        self.detail = label("", "detail")
+        self.detail.setWordWrap(True)
+        self.detail.hide()
+        layout.addWidget(self.detail)
+        return tab
+
+    def update_ghdl_label(self):
+        self.ghdl_label.setText(f"GHDL: {Path(self.executable).name if self.executable != 'ghdl' else 'PATH'}")
+        self.ghdl_label.setToolTip(self.executable)
+
+    def update_position(self, *_):
+        cursor = self.current_editor().textCursor()
+        self.position.setText(f"Ln {cursor.blockNumber() + 1}, Col {cursor.positionInBlock() + 1}")
 
     def current_editor(self):
-        return self.root.nametowidget(self.tabs.select())
+        return self.tabs.currentWidget()
 
     def confirm_discard(self, editor):
-        return editor.source() == editor.saved or messagebox.askyesno(
-            "Nesačuvane izmene", "Odbaciti nesačuvane izmene?", parent=self.root)
+        return editor.source() == editor.saved or QMessageBox.question(
+            self, "Nesačuvane izmene", "Odbaciti nesačuvane izmene?") == QMessageBox.Yes
 
-    def close(self):
+    def closeEvent(self, event):
         if all(self.confirm_discard(editor) for editor in self.editors.values()):
-            self.root.destroy()
+            event.accept()
+        else:
+            event.ignore()
 
     def open_file(self):
         editor = self.current_editor()
-        name = filedialog.askopenfilename(parent=self.root, filetypes=[("VHDL", "*.vhd *.vhdl"), ("Svi fajlovi", "*")])
+        name, _ = QFileDialog.getOpenFileName(self, "Otvori VHDL", "", "VHDL (*.vhd *.vhdl);;Svi fajlovi (*)")
         if name and self.confirm_discard(editor):
             path = Path(name)
             try:
                 editor.load(path, path.read_text(encoding="utf-8-sig"))
             except (OSError, UnicodeError) as error:
-                messagebox.showerror("Otvaranje fajla", str(error), parent=self.root)
+                QMessageBox.critical(self, "Otvaranje fajla", str(error))
 
     def save_file(self):
         editor = self.current_editor()
-        if editor.path is None:
-            name = filedialog.asksaveasfilename(parent=self.root, defaultextension=".vhd",
-                                               filetypes=[("VHDL", "*.vhd *.vhdl")])
+        path = editor.path
+        if path is None:
+            name, _ = QFileDialog.getSaveFileName(self, "Sačuvaj VHDL", "", "VHDL (*.vhd *.vhdl)")
             if not name:
                 return
-            path = Path(name)
-        else:
-            path = editor.path
+            path = Path(name) if Path(name).suffix else Path(name).with_suffix(".vhd")
         source = editor.source()
         try:
             path.write_text(source, encoding="utf-8")
         except OSError as error:
-            messagebox.showerror("Čuvanje fajla", str(error), parent=self.root)
+            QMessageBox.critical(self, "Čuvanje fajla", str(error))
         else:
             editor.path, editor.saved = path, source
+            self.statusBar().showMessage(f"Sačuvano · {path}", 4000)
 
     def choose_ghdl(self):
-        path = filedialog.askopenfilename(parent=self.root, title="Izaberi GHDL")
+        path, _ = QFileDialog.getOpenFileName(self, "Izaberi GHDL", "", "ghdl (ghdl.exe ghdl);;Svi fajlovi (*)")
         if path:
             self.executable = path
-            self.status.configure(text=f"GHDL · {path}")
+            self.update_ghdl_label()
 
     def run(self):
         if self.running:
             return
         self.running = True
-        self.run_button.state(["disabled"])
+        self.run_button.setEnabled(False)
+        self.run_button.setText("Simulacija…")
         self.snapshot = {name: editor.source() for name, editor in self.editors.items()}
-        args = (*self.snapshot.values(), self.top.get(), self.stop_time.get(), self.executable)
-        self.outputs.select(0)
+        args = (*self.snapshot.values(), self.top.text(), self.stop_time.text(), self.executable)
+        self.outputs.setCurrentIndex(0)
         self.display(SimulationResult("Simulacija je u toku…"))
         threading.Thread(target=self.worker, args=args, daemon=True).start()
-        self.root.after(50, self.poll)
 
     def worker(self, *args):
         try:
             result = simulate(*args)
         except (OSError, ValueError) as error:
             result = SimulationResult(f"Pokretanje nije uspelo · {error}")
-        self.results.put(result)
+        self.bridge.finished.emit(result)
 
-    def poll(self):
-        try:
-            result = self.results.get_nowait()
-        except Empty:
-            self.root.after(50, self.poll)
-            return
+    def finish(self, result):
         self.running = False
-        self.run_button.state(["!disabled"])
+        self.run_button.setEnabled(True)
+        self.run_button.setText("▶  Pokreni")
         self.display(result)
 
     def display(self, result):
         self.result = result
-        self.table.delete(*self.table.get_children())
-        self.detail.configure(text="")
-        counts = {key: 0 for key in ("passed", "failed", "warning")}
-        labels = {"passed": "Prošla", "failed": "Pala", "warning": "Upozorenje"}
+        self.table.clear()
+        self.detail.hide()
+        counts = dict.fromkeys(self.chips, 0)
+        colors = {"passed": C["pass"], "failed": C["fail"], "warning": C["warn"]}
         for index, item in enumerate(result.diagnostics):
             location = f"{item.file}:{item.line}" if item.file else ""
-            self.table.insert("", "end", iid=str(index), values=(labels.get(item.outcome, ""), location,
-                                                                   item.message), tags=(item.outcome,))
+            row = QTreeWidgetItem([self.LABELS.get(item.outcome, ""), location, item.message])
+            row.setData(0, Qt.UserRole, index)
+            row.setForeground(1, QColor(C["muted"]))
             if item.outcome:
                 counts[item.outcome] += 1
-        summary = "" if not result.output else (
-            f"  |  Prijavljeni prolazi {counts['passed']}  ·  Padovi {counts['failed']}"
-            f"  ·  Upozorenja {counts['warning']}"
-        )
-        self.status.configure(text=result.status + summary)
+                for column in (0, 2):
+                    row.setForeground(column, QColor(colors[item.outcome]))
+            elif item.hint:
+                row.setToolTip(2, item.hint)
+            self.table.addTopLevelItem(row)
+        ok = result.status == "Simulacija završena"
+        color = C["fg"] if not result.output else C["pass"] if ok else C["fail"]
+        self.status.setStyleSheet(f"color: {color};")
+        self.status.setText(result.status)
+        names = {"passed": "prošlo", "failed": "palo", "warning": "upozorenja"}
+        for key, chip in self.chips.items():
+            chip.setText(f"{counts[key]} {names[key]}")
+            chip.setVisible(bool(result.output))
         self.wave.set_waveform(result.waveform)
-        self.log.configure(state="normal")
-        self.log.delete("1.0", "end")
-        self.log.insert("1.0", result.output)
-        self.log.configure(state="disabled")
+        self.log.setPlainText(result.output)
 
     def selected_diagnostic(self):
-        selection = self.table.selection()
-        return self.result.diagnostics[int(selection[0])] if selection else None
+        item = self.table.currentItem()
+        return self.result.diagnostics[item.data(0, Qt.UserRole)] if item else None
 
-    def show_diagnostic(self, event):
+    def show_diagnostic(self, *_):
         item = self.selected_diagnostic()
-        if item:
-            details = [item.message, item.hint]
-            self.detail.configure(text="  ".join(part for part in details if part))
+        text = "   ".join(part for part in (item.message, item.hint) if part) if item else ""
+        self.detail.setText(text)
+        self.detail.setVisible(bool(text))
 
-    def click_diagnostic(self, event):
-        if self.table.identify_row(event.y):
-            self.jump(event)
-
-    def jump(self, event):
+    def jump(self):
         item = self.selected_diagnostic()
         if item and item.file:
             editor = self.editors[item.file]
             if editor.source() != self.snapshot[item.file]:
-                self.detail.configure(text="Kod je izmenjen posle simulacije. Pokreni novu proveru.")
+                self.detail.setText("Kod je izmenjen posle simulacije. Pokreni novu proveru.")
+                self.detail.show()
                 return
-            self.tabs.select(editor)
+            self.tabs.setCurrentWidget(editor)
             editor.jump(item.line, item.column)
 
 
+def dark_title_bar(window):
+    if sys.platform == "win32":
+        try:
+            value = ctypes.c_int(1)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(int(window.winId()), 20, ctypes.byref(value), 4)
+        except (AttributeError, OSError):
+            pass
+
+
+def main():
+    if sys.platform == "win32":
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("vhdl-lab")
+    app = QApplication(sys.argv)
+    app.setStyle("Fusion")
+    app.setFont(QFont("Segoe UI", 10))
+    app.setStyleSheet(stylesheet())
+    window = Lab()
+    dark_title_bar(window)
+    window.show()
+    return app.exec()
+
+
 if __name__ == "__main__":
-    root = tk.Tk()
-    Lab(root)
-    root.mainloop()
+    sys.exit(main())
