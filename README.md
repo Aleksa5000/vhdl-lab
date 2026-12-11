@@ -1,36 +1,36 @@
 # VHDL Lab
 
-VHDL Lab je desktop aplikacija za pisanje, proveru i simulaciju VHDL-2008 koda. Rezultati, poruke GHDL-a i vremenski dijagram signala prikazuju se u istom prozoru.
+VHDL Lab is a desktop app for writing, checking and simulating VHDL-2008 code. Results, GHDL messages and a signal waveform are shown in the same window.
 
 ![VHDL Lab](docs/screenshot.png)
 
-## Pokretanje na Windowsu
+## Running on Windows
 
-1. Instaliraj [uv](https://docs.astral.sh/uv/getting-started/installation/).
-2. Preuzmi i raspakuj [GHDL za Windows x64](https://github.com/ghdl/ghdl/releases/tag/v6.1.0). Na stranici izdanja izaberi `ghdl-mcode-6.1.0-ucrt64.zip`.
-3. Otvori PowerShell u direktorijumu repozitorijuma i pokreni aplikaciju.
+1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/).
+2. Download and extract [GHDL for Windows x64](https://github.com/ghdl/ghdl/releases/tag/v6.1.0). On the release page choose `ghdl-mcode-6.1.0-ucrt64.zip`.
+3. Open PowerShell in the repository folder and start the app.
 
    ```powershell
    uv run app.py
    ```
 
-   uv sam instalira Python i PySide6 (Qt). Bez uv-a: `pip install pyside6`, pa `python app.py` (Python 3.10+).
+   uv installs Python and PySide6 (Qt) for you. Without uv: `pip install pyside6`, then `python app.py` (Python 3.10+).
 
-4. Ako `ghdl` nije na `PATH`, klikni **GHDL** i izaberi `bin\ghdl.exe` iz raspakovanog direktorijuma. Putanju za svako pokretanje možeš zadati i promenljivom `GHDL`.
+4. If `ghdl` is not on `PATH`, click **GHDL…** and choose `bin\ghdl.exe` from the extracted folder. You can also set the path for every launch with the `GHDL` environment variable.
 
-## Rad u aplikaciji
+## Using the app
 
-- U **Dizajn** unesi opis kola, a u **Testbench** kod koji zadaje pobude i proverava izlaze. Dugmad **Otvori** i **Sačuvaj** rade nad aktivnim tabom. Fajlovi su u UTF-8 formatu.
-- Pritisni **F5** (ili **Ctrl+Enter**). Ako testbench ima tačno jedan entitet, naziv se prepoznaje automatski. U polje **Do vremena** upiši granicu simulacije, npr. `100ns`.
-- Klikni na poruku u tabu **Rezultati** da skočiš na liniju u editoru. Česte greške imaju kratko objašnjenje na srpskom. Originalne poruke su u tabu **GHDL izlaz**.
-- U tabu **Signali** izaberi signale i klikni na dijagram da očitaš vrednosti u određenom trenutku. Dugmad **+** i **−** ili **Ctrl + točkić** menjaju uvećanje, **Shift + točkić** pomera vreme, a **⤢** vraća ceo prikaz. Magistrale se prikazuju heksadecimalno. Prikaz obuhvata signale koje GHDL izvozi u VCD i do 16 izabranih signala odjednom.
+- Write the circuit in **Design** and the code that drives inputs and checks outputs in **Testbench**. **Open** and **Save** work on the active tab. Files are UTF-8.
+- Press **F5** (or **Ctrl+Enter**). If the testbench has exactly one entity, its name is detected automatically. Put the simulation limit in **Stop time**, e.g. `100ns`.
+- Click a message in the **Results** tab to jump to that line in the editor. Common errors come with a short explanation. The raw messages are in the **GHDL output** tab.
+- In the **Signals** tab pick signals and click the diagram to read their values at that moment. The **+** and **−** buttons or **Ctrl + wheel** change the zoom, **Shift + wheel** scrolls in time, and **⤢** fits the whole run. Buses are shown in hexadecimal. The view covers the signals GHDL exports to VCD, up to 16 selected signals at once.
 
-![Signali](docs/signals.png)
+![Signals](docs/signals.png)
 
-## Provere u testbenchu
+## Checks in the testbench
 
-Za proveru koristi `assert` sa porukom i `severity error` ili `severity failure`. Aplikacija prikazuje vreme i tekst prve takve neuspele provere, a GHDL zaustavlja simulaciju. Ako želiš da vidiš i pojedinačne prolaze, posle uspešne provere ispiši `report` sa `severity note` i prefiksom `PASS:`. VHDL ne ispisuje uspešan `assert`, pa broj prolaza prati poruke koje je testbench prijavio.
+Use `assert` with a message and `severity error` or `severity failure`. The app shows the time and text of the first such failed check, and GHDL stops the simulation. To also see individual passes, after a successful check print a `report` with `severity note` and the `PASS:` prefix. VHDL does not print a successful `assert`, so the pass count follows the messages the testbench reported.
 
-## Licenca
+## License
 
 [MIT](LICENSE) · Aleksa Djorovic

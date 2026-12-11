@@ -40,13 +40,13 @@ class Diagnostic:
 def explain(message: str) -> str:
     lowered = message.lower()
     if 'missing ";"' in lowered or re.search(r"';' (?:is )?expected", lowered):
-        return "Proveri kraj ove i prethodne naredbe. Možda nedostaje tačka-zarez."
+        return "Check the end of this and the previous statement. A semicolon may be missing."
     if "no declaration for" in lowered:
-        return "Proveri naziv, deklaraciju i odgovarajuće library/use naredbe."
+        return "Check the name, its declaration and the matching library/use clauses."
     if any(pattern in lowered for pattern in ("can't match", "cannot match", "type mismatch", "no function declarations for operator")):
-        return "Proveri tipove, širinu signala i da li je potrebna konverzija."
+        return "Check the types, signal widths and whether a conversion is needed."
     if "cannot find entity" in lowered or "architecture" in lowered and "obsoleted" in lowered:
-        return "Proveri naziv entiteta i da li je njegova arhitektura u editoru."
+        return "Check the entity name and that its architecture is in the editor."
     return ""
 
 
@@ -84,34 +84,34 @@ class SimulationResult:
 
 def simulate(design: str, testbench: str, top: str, stop_time: str, executable: str) -> SimulationResult:
     if not design.strip() or not testbench.strip():
-        return SimulationResult("Unesi dizajn i testbench u odgovarajuće tabove.")
+        return SimulationResult("Enter a design and a testbench in their tabs.")
     top = top.strip() or infer_top(testbench)
     valid_top = re.fullmatch(ENTITY_NAME, top)
     stop_time = stop_time.strip().lower()
     if not STOP_TIME.fullmatch(stop_time):
-        return SimulationResult("Unesi trajanje kao pozitivan ceo broj i jedinicu bez razmaka (npr. 100ns).")
+        return SimulationResult("Enter the stop time as a positive integer and a unit without a space (e.g. 100ns).")
     executable = shutil.which(executable)
     if not executable:
-        return SimulationResult("GHDL nije pronađen. Izaberi ghdl.exe preko dugmeta GHDL.")
+        return SimulationResult("GHDL not found. Choose ghdl.exe with the GHDL button.")
 
     diagnostics = []
     log = []
     commands = [
-        ("Analiza dizajna", ["-a", "--std=08", "design.vhd"]),
-        ("Analiza testbencha", ["-a", "--std=08", "testbench.vhd"]),
-        ("Elaboracija", ["-e", "--std=08", top]),
-        ("Simulacija", ["-r", "--std=08", top, f"--stop-time={stop_time}",
+        ("Design analysis", ["-a", "--std=08", "design.vhd"]),
+        ("Testbench analysis", ["-a", "--std=08", "testbench.vhd"]),
+        ("Elaboration", ["-e", "--std=08", top]),
+        ("Simulation", ["-r", "--std=08", top, f"--stop-time={stop_time}",
                         "--assert-level=error", "--vcd=signals.vcd"]),
     ]
-    status = "Simulacija završena"
+    status = "Simulation finished"
     waveform = None
     with tempfile.TemporaryDirectory(prefix="vhdl-lab-") as directory:
         work = Path(directory)
         for name, source in (("design.vhd", design), ("testbench.vhd", testbench)):
             (work / name).write_text(source, encoding="utf-8")
         for stage, arguments in commands:
-            if stage == "Elaboracija" and not valid_top:
-                status = "Unesi naziv entiteta testbencha u polje Entitet."
+            if stage == "Elaboration" and not valid_top:
+                status = "Enter the testbench entity name in the Entity field."
                 break
             log.append(f"[{stage}] ghdl {' '.join(arguments)}\n")
             try:
@@ -125,12 +125,12 @@ def simulate(design: str, testbench: str, top: str, stop_time: str, executable: 
                 partial_output = (error.stdout or b"").decode("utf-8", errors="replace")
                 log.append(partial_output)
                 diagnostics.extend(parse_output(partial_output))
-                status = f"{stage} · prekid posle 12 s čekanja"
+                status = f"{stage} · stopped after a 12 s timeout"
                 break
             log.append(result.stdout)
             diagnostics.extend(parse_output(result.stdout))
             if result.returncode:
-                status = f"{stage} · greška"
+                status = f"{stage} · error"
                 break
 
         vcd = work / "signals.vcd"
@@ -138,6 +138,6 @@ def simulate(design: str, testbench: str, top: str, stop_time: str, executable: 
             try:
                 waveform = read_vcd(vcd)
             except (OSError, ValueError) as error:
-                diagnostics.append(Diagnostic(f"Dijagram · {error}"))
+                diagnostics.append(Diagnostic(f"Waveform · {error}"))
 
     return SimulationResult(status, diagnostics, "\n".join(log), waveform)

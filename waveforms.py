@@ -22,7 +22,7 @@ class Waveform:
 
 def read_vcd(path: Path) -> Waveform:
     if path.stat().st_size > 5_000_000:
-        raise ValueError("VCD je veći od 5 MB. Skrati simulaciju.")
+        raise ValueError("The VCD file is larger than 5 MB. Shorten the simulation.")
 
     scope = []
     signals = []
@@ -52,7 +52,7 @@ def read_vcd(path: Path) -> Waveform:
                 changes = series.setdefault(code, [])
                 signals.append(Signal(".".join([*scope, "".join(name)]), int(width), changes))
         else:
-            raise ValueError("VCD zaglavlje je nepotpuno.")
+            raise ValueError("The VCD header is incomplete.")
 
         for line in stream:
             line = line.strip()

@@ -301,7 +301,7 @@ class WaveCanvas(QWidget):
         if not view.waveform or not view.waveform.signals:
             painter.setPen(QColor(C["muted"]))
             painter.setFont(QFont("Segoe UI", 10))
-            painter.drawText(self.rect(), Qt.AlignCenter, "Pokreni simulaciju (F5) za prikaz signala.")
+            painter.drawText(self.rect(), Qt.AlignCenter, "Run a simulation (F5) to see signals.")
             return
 
         signals = view.visible_signals()
@@ -442,9 +442,9 @@ class WaveView(QWidget):
         column.setSpacing(0)
         bar = QHBoxLayout()
         bar.setContentsMargins(8, 6, 8, 6)
-        for text, tip, action in (("−", "Umanji (Ctrl + točkić)", lambda: self.set_zoom(0.5)),
-                                  ("+", "Uvećaj (Ctrl + točkić)", lambda: self.set_zoom(2)),
-                                  ("⤢", "Prikaži celu simulaciju", self.fit)):
+        for text, tip, action in (("−", "Zoom out (Ctrl + wheel)", lambda: self.set_zoom(0.5)),
+                                  ("+", "Zoom in (Ctrl + wheel)", lambda: self.set_zoom(2)),
+                                  ("⤢", "Fit whole simulation", self.fit)):
             button = QPushButton(text)
             button.setObjectName("icon")
             button.setToolTip(tip)
@@ -535,11 +535,11 @@ class WaveView(QWidget):
         if not self.waveform:
             text = ""
         elif self.cursor is None:
-            text = "Klikni na dijagram da očitaš vrednosti · Ctrl + točkić za zum"
+            text = "Click the diagram to read values · Ctrl + wheel to zoom"
         else:
             text = f"t = {self.time_label(self.cursor)}"
         if len(self.signals.selectedItems()) > 16:
-            text += " · prikazano prvih 16 signala"
+            text += " · showing the first 16 signals"
         self.readout.setText(text)
         self.update_scroll()
         self.canvas.update()
@@ -550,7 +550,7 @@ class Bridge(QObject):
 
 
 class Lab(QMainWindow):
-    LABELS = {"passed": "✓  Prošla", "failed": "✕  Pala", "warning": "!  Upozorenje"}
+    LABELS = {"passed": "✓  Passed", "failed": "✕  Failed", "warning": "!  Warning"}
 
     def __init__(self):
         super().__init__()
@@ -578,21 +578,21 @@ class Lab(QMainWindow):
         splitter.setChildrenCollapsible(False)
         self.tabs = QTabWidget()
         self.tabs.setDocumentMode(True)
-        self.editors = {"design": Editor("-- Opis kola: entity + architecture"),
-                        "testbench": Editor("-- Testbench: pobude i assert provere")}
-        self.tabs.addTab(self.editors["design"], "Dizajn")
+        self.editors = {"design": Editor("-- Circuit description: entity + architecture"),
+                        "testbench": Editor("-- Testbench: stimuli and assert checks")}
+        self.tabs.addTab(self.editors["design"], "Design")
         self.tabs.addTab(self.editors["testbench"], "Testbench")
         splitter.addWidget(section(self.tabs))
 
         self.outputs = QTabWidget()
         self.outputs.setDocumentMode(True)
-        self.outputs.addTab(self.build_results(), "Rezultati")
+        self.outputs.addTab(self.build_results(), "Results")
         self.wave = WaveView()
-        self.outputs.addTab(self.wave, "Signali")
+        self.outputs.addTab(self.wave, "Signals")
         self.log = QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setStyleSheet("font-size: 10pt;")
-        self.outputs.addTab(self.log, "GHDL izlaz")
+        self.outputs.addTab(self.log, "GHDL output")
         splitter.addWidget(section(self.outputs))
         splitter.setSizes([480, 320])
         body = QVBoxLayout()
@@ -627,30 +627,30 @@ class Lab(QMainWindow):
         layout.addWidget(logo)
         layout.addWidget(label("VHDL Lab", "brand"))
         layout.addSpacing(14)
-        for text, tip, action in (("Otvori", "Otvori fajl u aktivni tab (Ctrl+O)", self.open_file),
-                                  ("Sačuvaj", "Sačuvaj aktivni tab (Ctrl+S)", self.save_file),
-                                  ("GHDL…", "Izaberi ghdl.exe", self.choose_ghdl)):
+        for text, tip, action in (("Open", "Open a file in the active tab (Ctrl+O)", self.open_file),
+                                  ("Save", "Save the active tab (Ctrl+S)", self.save_file),
+                                  ("GHDL…", "Choose ghdl.exe", self.choose_ghdl)):
             button = QPushButton(text)
             button.setToolTip(tip)
             button.clicked.connect(action)
             layout.addWidget(button)
         layout.addStretch(1)
 
-        layout.addWidget(label("Entitet", "fieldLabel"))
+        layout.addWidget(label("Entity", "fieldLabel"))
         self.top = QLineEdit()
-        self.top.setPlaceholderText("automatski")
+        self.top.setPlaceholderText("auto")
         self.top.setFixedWidth(150)
-        self.top.setToolTip("Naziv entiteta testbencha. Prazno = automatski.")
+        self.top.setToolTip("Testbench entity name. Empty = detect automatically.")
         layout.addWidget(self.top)
         layout.addSpacing(8)
-        layout.addWidget(label("Do vremena", "fieldLabel"))
+        layout.addWidget(label("Stop time", "fieldLabel"))
         self.stop_time = QLineEdit("100ns")
         self.stop_time.setFixedWidth(80)
         layout.addWidget(self.stop_time)
         layout.addSpacing(12)
-        self.run_button = QPushButton("▶  Pokreni")
+        self.run_button = QPushButton("▶  Run")
         self.run_button.setObjectName("run")
-        self.run_button.setToolTip("Analiza, elaboracija i simulacija (F5)")
+        self.run_button.setToolTip("Analyze, elaborate and simulate (F5)")
         self.run_button.setCursor(Qt.PointingHandCursor)
         self.run_button.clicked.connect(self.run)
         layout.addWidget(self.run_button)
@@ -663,7 +663,7 @@ class Lab(QMainWindow):
         layout.setSpacing(0)
         header = QHBoxLayout()
         header.setContentsMargins(14, 10, 14, 10)
-        self.status = label("Unesi dizajn i testbench, pa pritisni F5.", "status")
+        self.status = label("Enter a design and a testbench, then press F5.", "status")
         header.addWidget(self.status, 1)
         self.chips = {}
         for key in ("passed", "failed", "warning"):
@@ -677,7 +677,7 @@ class Lab(QMainWindow):
         layout.addLayout(header)
 
         self.table = QTreeWidget()
-        self.table.setHeaderLabels(["PROVERA", "MESTO", "PORUKA"])
+        self.table.setHeaderLabels(["CHECK", "LOCATION", "MESSAGE"])
         self.table.setRootIsDecorated(False)
         self.table.setUniformRowHeights(True)
         self.table.header().setStretchLastSection(True)
@@ -708,7 +708,7 @@ class Lab(QMainWindow):
 
     def confirm_discard(self, editor):
         return editor.source() == editor.saved or QMessageBox.question(
-            self, "Nesačuvane izmene", "Odbaciti nesačuvane izmene?") == QMessageBox.Yes
+            self, "Unsaved changes", "Discard unsaved changes?") == QMessageBox.Yes
 
     def closeEvent(self, event):
         if all(self.confirm_discard(editor) for editor in self.editors.values()):
@@ -718,19 +718,19 @@ class Lab(QMainWindow):
 
     def open_file(self):
         editor = self.current_editor()
-        name, _ = QFileDialog.getOpenFileName(self, "Otvori VHDL", "", "VHDL (*.vhd *.vhdl);;Svi fajlovi (*)")
+        name, _ = QFileDialog.getOpenFileName(self, "Open VHDL", "", "VHDL (*.vhd *.vhdl);;All files (*)")
         if name and self.confirm_discard(editor):
             path = Path(name)
             try:
                 editor.load(path, path.read_text(encoding="utf-8-sig"))
             except (OSError, UnicodeError) as error:
-                QMessageBox.critical(self, "Otvaranje fajla", str(error))
+                QMessageBox.critical(self, "Open file", str(error))
 
     def save_file(self):
         editor = self.current_editor()
         path = editor.path
         if path is None:
-            name, _ = QFileDialog.getSaveFileName(self, "Sačuvaj VHDL", "", "VHDL (*.vhd *.vhdl)")
+            name, _ = QFileDialog.getSaveFileName(self, "Save VHDL", "", "VHDL (*.vhd *.vhdl)")
             if not name:
                 return
             path = Path(name) if Path(name).suffix else Path(name).with_suffix(".vhd")
@@ -738,13 +738,13 @@ class Lab(QMainWindow):
         try:
             path.write_text(source, encoding="utf-8")
         except OSError as error:
-            QMessageBox.critical(self, "Čuvanje fajla", str(error))
+            QMessageBox.critical(self, "Save file", str(error))
         else:
             editor.path, editor.saved = path, source
-            self.statusBar().showMessage(f"Sačuvano · {path}", 4000)
+            self.statusBar().showMessage(f"Saved · {path}", 4000)
 
     def choose_ghdl(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Izaberi GHDL", "", "ghdl (ghdl.exe ghdl);;Svi fajlovi (*)")
+        path, _ = QFileDialog.getOpenFileName(self, "Choose GHDL", "", "ghdl (ghdl.exe ghdl);;All files (*)")
         if path:
             self.executable = path
             self.update_ghdl_label()
@@ -754,24 +754,24 @@ class Lab(QMainWindow):
             return
         self.running = True
         self.run_button.setEnabled(False)
-        self.run_button.setText("Simulacija…")
+        self.run_button.setText("Simulating…")
         self.snapshot = {name: editor.source() for name, editor in self.editors.items()}
         args = (*self.snapshot.values(), self.top.text(), self.stop_time.text(), self.executable)
         self.outputs.setCurrentIndex(0)
-        self.display(SimulationResult("Simulacija je u toku…"))
+        self.display(SimulationResult("Simulation in progress…"))
         threading.Thread(target=self.worker, args=args, daemon=True).start()
 
     def worker(self, *args):
         try:
             result = simulate(*args)
         except (OSError, ValueError) as error:
-            result = SimulationResult(f"Pokretanje nije uspelo · {error}")
+            result = SimulationResult(f"Could not start · {error}")
         self.bridge.finished.emit(result)
 
     def finish(self, result):
         self.running = False
         self.run_button.setEnabled(True)
-        self.run_button.setText("▶  Pokreni")
+        self.run_button.setText("▶  Run")
         self.display(result)
 
     def display(self, result):
@@ -792,11 +792,11 @@ class Lab(QMainWindow):
             elif item.hint:
                 row.setToolTip(2, item.hint)
             self.table.addTopLevelItem(row)
-        ok = result.status == "Simulacija završena"
+        ok = result.status == "Simulation finished"
         color = C["fg"] if not result.output else C["pass"] if ok else C["fail"]
         self.status.setStyleSheet(f"color: {color};")
         self.status.setText(result.status)
-        names = {"passed": "prošlo", "failed": "palo", "warning": "upozorenja"}
+        names = {"passed": "passed", "failed": "failed", "warning": "warnings"}
         for key, chip in self.chips.items():
             chip.setText(f"{counts[key]} {names[key]}")
             chip.setVisible(bool(result.output))
@@ -818,7 +818,7 @@ class Lab(QMainWindow):
         if item and item.file:
             editor = self.editors[item.file]
             if editor.source() != self.snapshot[item.file]:
-                self.detail.setText("Kod je izmenjen posle simulacije. Pokreni novu proveru.")
+                self.detail.setText("The code changed after the simulation. Run it again.")
                 self.detail.show()
                 return
             self.tabs.setCurrentWidget(editor)
